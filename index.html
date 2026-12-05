@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Track and Spell</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      background: #f0f0f0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      margin: 0;
+      padding: 20px;
+    }
+
+    h1 { margin-bottom: 5px; }
+
+    /* Game container now holds the game + score panel side by side */
+    #gameContainer {
+      background: white;
+      padding: 10px;
+      border-radius: 8px;
+      box-shadow: 0 0 10px rgba(0,0,0,0.2);
+      margin-top: 10px;
+      display: flex;
+      align-items: flex-start;
+      gap: 16px;
+    }
+
+    /* Left side: canvas + controls */
+    #leftPanel {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    #gameCanvas {
+      background: white;
+      border: 2px solid #000;
+      display: block;
+    }
+
+    #controls {
+      margin-top: 10px;
+      text-align: center;
+      font-size: 14px;
+    }
+
+    #startBtn {
+      padding: 8px 16px;
+      font-size: 16px;
+      cursor: pointer;
+      margin-bottom: 6px;
+    }
+
+    #info {
+      font-size: 14px;
+      margin-top: 8px;
+      max-width: 800px;
+    }
+
+    #answerSection {
+      margin-top: 15px;
+      text-align: center;
+      display: none; /* hidden until round ends */
+    }
+
+    #answerInput {
+      padding: 5px 8px;
+      font-size: 16px;
+    }
+
+    #submitAnswer {
+      padding: 6px 12px;
+      font-size: 16px;
+      margin-left: 5px;
+      cursor: pointer;
+    }
+
+    #feedback {
+      margin-top: 8px;
+      font-weight: bold;
+    }
+
+    #timerDisplay {
+      font-weight: bold;
+      margin-top: 5px;
+    }
+
+    .control-row {
+      margin-top: 4px;
+    }
+
+    select {
+      margin-left: 4px;
+      margin-right: 10px;
+    }
+
+    /* ===== SCORE PANEL STYLES ===== */
+    #scorePanel {
+      min-width: 220px;
+      font-size: 14px;
+      padding-left: 10px;
+      border-left: 1px solid #ccc;
+    }
+
+    #scorePanel h3 {
+      margin-top: 0;
+      margin-bottom: 8px;
+      text-align: left;
+    }
+
+    .scoreRow {
+      margin-bottom: 4px;
+    }
+
+    .scoreLabel {
+      font-weight: bold;
+    }
+  </style>
+</head>
+<body>
+  <h1>Track and Spell</h1>
+  <div id="info">
+    Follow the <b>red ball</b> with your eyes. When the ball contacts a target letter,
+    that letter will disappear. The disappearing letters spell a word. When the round
+    ends, type the word you think it spelled.
+  </div>
+
+  <div id="gameContainer">
+    <!-- LEFT: game -->
+    <div id="leftPanel">
+      <canvas id="gameCanvas" width="800" height="450"></canvas>
+      <div id="controls">
+        <button id="startBtn">Start Round</button>
+        <div class="control-row">
+          <label for="speedSelect">Speed:</label>
+          <select id="speedSelect">
+            <option value="slow">Slow</option>
+            <option value="medium" selected>Medium</option>
+            <option value="fast">Fast</option>
+          </select>
+
+          <label for="wordLengthSelect">Word length:</label>
+          <select id="wordLengthSelect">
+            <option value="any" selected>Any</option>
+            <option value="3">3 letters</option>
+            <option value="4">4 letters</option>
+            <option value="5">5 letters</option>
+            <option value="6">6 letters</option>
+            <option value="7">7 letters</option>
+            <option value="8">8 letters</option>
+          </select>
+
+          <!-- Ball size control -->
+          <label for="ballSizeSelect">Ball size:</label>
+          <select id="ballSizeSelect">
+            <option value="small">Small</option>
+            <option value="medium" selected>Medium</option>
+            <option value="large">Large</option>
+          </select>
+        </div>
+
+        <div class="control-row">
+          <!-- New Distractor control -->
+          <label for="distractorSelect">Distractors:</label>
+          <select id="distractorSelect">
+            <option value="low">Low</option>
+            <option value="medium" selected>Medium</option>
+            <option value="high">High</option>
+          </select>
+        </div>
+
+        <div id="timerDisplay">Timer: 0.0 s</div>
+      </div>
+    </div>
+
+    <!-- RIGHT: score panel -->
+    <div id="scorePanel">
+      <h3>Scoreboard</h3>
+      <div class="scoreRow">
+        <span class="scoreLabel">Total Score:</span>
+        <span id="totalScore">0</span>
+      </div>
+      <div class="scoreRow">
+        <span class="scoreLabel">Rounds Played:</span>
+        <span id="roundsPlayed">0</span>
+      </div>
+      <div class="scoreRow">
+        <span class="scoreLabel">Correct Words:</span>
+        <span id="correctCount">0</span>
+      </div>
+      <div class="scoreRow">
+        <span class="scoreLabel">Accuracy:</span>
+        <span id="accuracy">0%</span>
+      </div>
+      <hr />
+      <div class="scoreRow">
+        <span class="scoreLabel">Last Round Points:</span>
+        <span id="lastRoundPoints">0 pts</span>
+      </div>
+      <div class="scoreRow">
+        <span class="scoreLabel">Last Settings:</span>
+        <span id="lastSettings">–</span>
+      </div>
+    </div>
+  </div>
+
+  <div id="answerSection">
+    <div>What word did the ball spell?</div>
+    <input id="answerInput" type="text" autocomplete="off" />
+    <button id="submitAnswer">Submit</button>
+    <div id="feedback"></div>
+  </div>
+
+  <script>
+    // ===== BASIC SETUP =====
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const startBtn = document.getElementById('startBtn');
+    const timerDisplay = document.getElementById('timerDisplay');
+
+    const speedSelect = document.getElementById('speedSelect');
+    const wordLengthSelect = document.getElementById('wordLengthSelect');
+    const ballSizeSelect = document.getElementById('ballSizeSelect');
+    const distractorSelect = document.getElementById('distractorSelect');
+
+    const answerSection = document.getElementById('answerSection');
+    const answerInput = document.getElementById('answerInput');
+    const submitAnswer = document.getElementById('submitAnswer');
+    const feedback = document.getElementById('feedback');
+
+    // Scoreboard elements
+    const totalScoreSpan = document.getElementById('totalScore');
+    const roundsPlayedSpan = document.getElementById('roundsPlayed');
+    const correctCountSpan = document.getElementById('correctCount');
+    const accuracySpan = document.getElementById('accuracy');
+    const lastRoundPointsSpan = document.getElementById('lastRoundPoints');
+    const lastSettingsSpan = document.getElementById('lastSettings');
+
+    // Ball size settings
+    const BALL_SIZES = {
+      small: 6,
+      medium: 12,  // current size
+      large: 20
+    };
+    // dynamic radius used throughout
+    let ballRadius = BALL_SIZES.medium;
+
+    const LETTER_SIZE = 50;
+    const MAX_ROUND_TIME = 12; // seconds
+    const NO_HIT_TIME = 3;     // seconds (no target letters hit before this)
+
+    // Speed settings (requested speeds in pixels per second)
+    const SPEED_VALUES = {
+      slow: 120,
+      medium: 300,
+      fast: 1000,
+    };
+
+    // Kid-friendly words grouped by length (cleaned lists)
+    const WORDS_BY_LENGTH = {
+      3: ["CAT","DOG","SUN","ANT","CAR","BAT","HAT","PEN","CUP","BED","FOX","PIG","BUG","BEE","OWL","RAT","MAP","TOY","SKY","ICE","BUN","JAM","LOG","BUS","COW","HEN","FAN","BAG","KEY","LIP","MUG","NUT","PAN","RED","BOX","TOP","JAR","VAN","ZIP","NET","SAP","WIG","YAK","LEO","PEA","EAR","ARM","LEG","TOE","MOM"],
+
+      4: ["TREE","BOOK","FROG","MOON","STAR","BIKE","BALL","FISH","BIRD","LION","BEAR","SHIP","DUCK","GOAT","SNOW","RAIN","WIND","FIRE","ROCK","SAND","CAKE","MILK","JUICE","SOUP","CORN","RICE","BABY","KITE","ROAD","PLAY","JUMP","SING","DANCE","PARK","CAMP","LAKE","BOAT","CLOUD","GRASS","LEAF","SEED","BELL","COIN","DRUM","DESK","DOOR","WALL","SOCK","HILL"],
+
+      5: ["APPLE","GRAPE","TRAIN","PLANT","HOUSE","SMILE","BREAD","WATER","SWEET","CANDY","TIGER","ZEBRA","HORSE","SHEEP","CLOUD","STORM","SUNNY","RAINY","HAPPY","FUNNY","CHAIR","TABLE","CRAYON","PENCIL","PAPER","BRUSH","COLOR","PAINT","CLEAN","DIRTY","SNAKE","MOUSE","BUNNY","PUPPY","KITTY","BEACH","OCEAN","RIVER","FIELD","GRASS","CLOCK","WATCH","PARTY","DREAM","LAUGH","PLANE","TRUCK","SPOON","PLATE"],
+
+      6: ["BANANA","ORANGE","COOKIE","CANDLE","FLOWER","GARDEN","JUNGLE","BUTTER","CHEESE","PICNIC","ROCKET","PLANET","COMETS","SPACER","FRIEND","SUMMER","WINTER","SPRING","AUTUMN","BUBBLE","CASTLE","PIRATE","DRAGON","MONKEY","PARROT","RABBIT","TURTLE","HAMMER","KITTEN","PUPPET","MARKET","SCHOOL","TEACHER","LETTER","CARTON","BUTTON","CARPET","NAPKIN","POCKET","SHOWER","BRIDGE","STREAM","FOREST","DESERT","ISLAND","CAMERA","BASKET","PILLOW","BLANKET","PATHWAY"],
+
+      7: ["BALLOON","RAINBOW","UNICORN","KITCHEN","BEDROOM","BATHTUB","PLAYPEN","TOYBOX","BACKYARD","SUNFLOWER","POPCORN","GUITAR","PIANOS","TRUMPET","BICYCLE","AIRPLANE","TEASPOON","FORKFUL","PANCAKE","WAFFLES","PENGUIN","ELEPHANT","GIRAFFE","CHEETAH","DOLPHIN","SEASHELL","TREASURE","PIRATES","PRINCESS","CUPCAKE","MUFFINS","BROWNIE","CHOCOLATE","MARBLES","HOPSCOTCH","SIDEWALK","NOTEBOOK","PAINTED","FLOWERS","PUPPIES","KITTENS","DINNERS","SUNBEAM","STARLIT","CAMPING","FARMING","DRAWING","READING"],
+
+      8: ["BIRTHDAY","NOTEBOOK","HOMEWORK","BASEBALL","SUNSHINE","MORNING","GOODNESS","SNOWFLAKE","RAINBOWS","PLAYTIME","SEASHELL","STARFISH","FOOTBALL","AIRPLANE","BUILDING","CUPCAKES","CHOCOLATE","ICECREAM","BUTTERFLY","DINOSAUR","DOLPHINS","KANGAROO","BACKPACK","BEDSPREAD","TOOTHACHE","TOOTHBRUSH","PAINTING","COLORING","DRAWINGS","SCRAPBOOK","SNOWBALL","RAINCOAT","UMBRELLA","SUNSCREEN","PLAYGROUND","SWIMMING","CAMPFIRE","MARSHMALLOW","HAPPINESS","FRIENDLY","LAUGHTER","DAYDREAM","SNAPSHOTS","CATERPILLAR","FLOWERED"]
+    };
+
+    let currentWord = "";
+    let letters = [];      // all letters (targets + distractors)
+    let pathPoints = [];   // polyline points for ball path
+    let segmentLengths = [];
+    let cumulativeLengths = [];
+    let totalPathLength = 0;
+
+    let targetLetters = []; // convenience: only the target letters in word order
+    let targetDistances = []; // cumulative distance along path where each target is located
+
+    let preFirstDistance = 0;
+    let lastLetterDistance = 0;
+
+    let currentSpeed = 150; // actual speed used this round (after safety adjustments)
+
+    let startTime = null;
+    let roundActive = false;
+    let animationId = null;
+
+    let ball = { x: 0, y: 0 };
+
+    // Scoring variables
+    let totalScore = 0;
+    let roundsPlayed = 0;
+    let correctCount = 0;
+    let hasScoredThisRound = false;
+
+    // ===== HELPER FUNCTIONS =====
+
+    function randChoice(arr) {
+      return arr[Math.floor(Math.random() * arr.length)];
+    }
+
+    function pickWord() {
+      const setting = wordLengthSelect.value;
+      if (setting === "any") {
+        const all = Object.values(WORDS_BY_LENGTH).flat();
+        return randChoice(all);
+      } else {
+        const len = parseInt(setting, 10);
+        const list = WORDS_BY_LENGTH[len];
+        if (list && list.length > 0) {
+          return randChoice(list);
+        } else {
+          const all = Object.values(WORDS_BY_LENGTH).flat();
+          return randChoice(all);
+        }
+      }
+    }
+
+    function randomLetterExcluding(excludedChars) {
+      const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+      let ch;
+      do {
+        ch = alphabet[Math.floor(Math.random() * alphabet.length)];
+      } while (excludedChars.includes(ch));
+      return ch;
+    }
+
+    // Rectangles touch/overlap check (for letter boxes)
+    function boxesTouchOrOverlap(x1, y1, x2, y2) {
+      const half = LETTER_SIZE / 2;
+      const leftA = x1 - half;
+      const rightA = x1 + half;
+      const topA = y1 - half;
+      const bottomA = y1 + half;
+
+      const leftB = x2 - half;
+      const rightB = x2 + half;
+      const topB = y2 - half;
+      const bottomB = y2 + half;
+
+      const separated =
+        rightA < leftB ||
+        rightB < leftA ||
+        bottomA < topB ||
+        bottomB < topA;
+
+      return !separated;
+    }
+
+    function placeNonOverlappingLetter(existingLetters, xMin, xMax, yMin, yMax) {
+      let attempts = 0;
+      while (attempts < 200) {
+        const x = xMin + Math.random() * (xMax - xMin);
+        const y = yMin + Math.random() * (yMax - yMin);
+
+        let ok = true;
+        for (const l of existingLetters) {
+          if (boxesTouchOrOverlap(x, y, l.x, l.y)) {
+            ok = false;
+            break;
+          }
+        }
+
+        if (ok) {
+          return { x, y };
+        }
+
+        attempts++;
+      }
+      return {
+        x: (xMin + xMax) / 2,
+        y: (yMin + yMax) / 2
+      };
+    }
+
+    function distance(x1, y1, x2, y2) {
+      const dx = x2 - x1;
+      const dy = y2 - y1;
+      return Math.sqrt(dx*dx + dy*dy);
+    }
+
+    // ===== PATH / SPEED SETUP =====
+
+    function buildPathAndDistances() {
+      segmentLengths = [];
+      cumulativeLengths = [0];
+      totalPathLength = 0;
+
+      for (let i = 0; i < pathPoints.length - 1; i++) {
+        const p0 = pathPoints[i];
+        const p1 = pathPoints[i + 1];
+        const len = distance(p0.x, p0.y, p1.x, p1.y);
+        segmentLengths.push(len);
+        totalPathLength += len;
+        cumulativeLengths.push(totalPathLength);
+      }
+
+      // For each target letter, find where along the path its center lies.
+      targetDistances = [];
+      for (const t of targetLetters) {
+        let idx = 0;
+        for (let i = 0; i < pathPoints.length; i++) {
+          if (Math.abs(pathPoints[i].x - t.x) < 0.001 &&
+              Math.abs(pathPoints[i].y - t.y) < 0.001) {
+            idx = i;
+            break;
+          }
+        }
+        t.pathIndex = idx;
+        t.hitDistance = cumulativeLengths[idx];
+        targetDistances.push(t.hitDistance);
+      }
+
+      preFirstDistance = targetDistances[0] || 0;
+      lastLetterDistance = targetDistances[targetDistances.length - 1] || 0;
+
+      const requestedSpeed = SPEED_VALUES[speedSelect.value] || 150;
+
+      const minSpeedForLastHit = lastLetterDistance / MAX_ROUND_TIME || 0;
+      const maxSpeedForFirstHit = preFirstDistance / NO_HIT_TIME || Infinity;
+
+      let v = requestedSpeed;
+
+      if (v < minSpeedForLastHit) {
+        v = minSpeedForLastHit;
+      }
+      if (v > maxSpeedForFirstHit) {
+        v = maxSpeedForFirstHit;
+      }
+
+      if (!isFinite(v) || v <= 0) {
+        v = requestedSpeed;
+      }
+
+      currentSpeed = v;
+    }
+
+    function getBallPositionAtDistance(d) {
+      if (d <= 0) return { x: pathPoints[0].x, y: pathPoints[0].y };
+      if (d >= totalPathLength) {
+        const last = pathPoints[pathPoints.length - 1];
+        return { x: last.x, y: last.y };
+      }
+
+      let segIndex = 0;
+      for (let i = 0; i < segmentLengths.length; i++) {
+        if (d <= cumulativeLengths[i + 1]) {
+          segIndex = i;
+          break;
+        }
+      }
+
+      const segStartDist = cumulativeLengths[segIndex];
+      const segLen = segmentLengths[segIndex];
+      const t = segLen === 0 ? 0 : (d - segStartDist) / segLen;
+
+      const p0 = pathPoints[segIndex];
+      const p1 = pathPoints[segIndex + 1];
+
+      return {
+        x: p0.x + (p1.x - p0.x) * t,
+        y: p0.y + (p1.y - p0.y) * t
+      };
+    }
+
+    // ===== ROUND SETUP =====
+
+    function setupRound() {
+      // 1) Pick a word according to difficulty
+      currentWord = pickWord();
+
+      letters = [];
+      targetLetters = [];
+
+      const canvasWidth = canvas.width;
+      const canvasHeight = canvas.height;
+
+      // 2) Place target letters in a wider, more random area
+      const existing = [];
+      const xMinTargets = 80;
+      const xMaxTargets = canvasWidth - 80;
+      const yMinTargets = 100;
+      const yMaxTargets = canvasHeight - 180; // upper/mid region
+
+      // Generate random non-overlapping positions
+      const randomPositions = [];
+      for (let i = 0; i < currentWord.length; i++) {
+        const pos = placeNonOverlappingLetter(
+          existing,
+          xMinTargets,
+          xMaxTargets,
+          yMinTargets,
+          yMaxTargets
+        );
+        randomPositions.push(pos);
+        // Temporarily store to avoid overlap with future positions
+        existing.push({ x: pos.x, y: pos.y });
+      }
+
+      // Shuffle positions so letters aren't clustered in order
+      for (let i = randomPositions.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [randomPositions[i], randomPositions[j]] = [randomPositions[j], randomPositions[i]];
+      }
+
+      // Clear existing (we'll rebuild with real letters)
+      existing.length = 0;
+
+      // Assign shuffled positions to letters in correct spelling order
+      for (let i = 0; i < currentWord.length; i++) {
+        const pos = randomPositions[i];
+        const letterObj = {
+          char: currentWord[i],
+          x: pos.x,
+          y: pos.y,
+          isTarget: true,
+          hit: false
+        };
+        existing.push(letterObj);
+        letters.push(letterObj);
+        targetLetters.push(letterObj);
+      }
+
+      // 3) Place distractor letters based on distractor difficulty
+      const mediumBaseDistractors = Math.max(6, 8 - Math.floor(currentWord.length / 2));
+      let numDistractors;
+      const distractorLevel = distractorSelect.value;
+      if (distractorLevel === "low") {
+        numDistractors = Math.max(2, Math.round(mediumBaseDistractors / 2));
+      } else if (distractorLevel === "high") {
+        numDistractors = mediumBaseDistractors * 2;
+      } else {
+        numDistractors = mediumBaseDistractors;
+      }
+
+      const xMinDistractors = 60;
+      const xMaxDistractors = canvasWidth - 60;
+      const yMinDistractors = 80;
+      const yMaxDistractors = canvasHeight - 60;
+
+      for (let i = 0; i < numDistractors; i++) {
+        const pos = placeNonOverlappingLetter(
+          existing,
+          xMinDistractors,
+          xMaxDistractors,
+          yMinDistractors,
+          yMaxDistractors
+        );
+        const letterObj = {
+          char: randomLetterExcluding(currentWord),
+          x: pos.x,
+          y: pos.y,
+          isTarget: false,
+          hit: false
+        };
+        existing.push(letterObj);
+        letters.push(letterObj);
+      }
+
+      // 4) Build path points:
+      pathPoints = [];
+
+      // Pre-3-second region: move around top area
+      pathPoints.push({ x: 80, y: 60 });
+      pathPoints.push({ x: canvasWidth - 80, y: 70 });
+      pathPoints.push({ x: canvasWidth / 2, y: 90 });
+
+      // Now go through the target letters in word order
+      for (const t of targetLetters) {
+        pathPoints.push({ x: t.x, y: t.y });
+      }
+
+      // Tail after last letter
+      pathPoints.push({ x: canvasWidth - 80, y: 60 });
+
+      // 5) Build distances along path, and adjust speed
+      buildPathAndDistances();
+
+      // Initialize ball at the first path point
+      ball.x = pathPoints[0].x;
+      ball.y = pathPoints[0].y;
+
+      // Reset timer, answer UI, flags
+      startTime = null;
+      roundActive = true;
+      answerSection.style.display = "none";
+      feedback.textContent = "";
+      answerInput.value = "";
+      hasScoredThisRound = false;
+
+      if (animationId !== null) {
+        cancelAnimationFrame(animationId);
+      }
+      animationId = requestAnimationFrame(gameLoop);
+    }
+
+    // ===== DRAWING =====
+
+    function drawScene(elapsed) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw letters
+      letters.forEach(letter => {
+        if (letter.hit) return;
+        ctx.save();
+        ctx.strokeStyle = "black";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(
+          letter.x - LETTER_SIZE / 2,
+          letter.y - LETTER_SIZE / 2,
+          LETTER_SIZE,
+          LETTER_SIZE
+        );
+
+        ctx.fillStyle = "green";
+        ctx.font = "28px Arial";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(letter.char, letter.x, letter.y);
+        ctx.restore();
+      });
+
+      // Draw ball (uses dynamic ballRadius)
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ballRadius, 0, Math.PI * 2);
+      ctx.fillStyle = "red";
+      ctx.fill();
+      ctx.restore();
+
+      // Elapsed time text
+      ctx.save();
+      ctx.fillStyle = "black";
+      ctx.font = "16px Arial";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "top";
+      ctx.fillText("Time: " + elapsed.toFixed(1) + " s", 10, 10);
+      ctx.restore();
+    }
+
+    // ===== GAME LOOP =====
+
+    function gameLoop(timestamp) {
+      if (!roundActive) {
+        drawScene(0);
+        return;
+      }
+
+      if (!startTime) {
+        startTime = timestamp;
+      }
+
+      const elapsed = (timestamp - startTime) / 1000; // seconds
+      timerDisplay.textContent = "Timer: " + elapsed.toFixed(1) + " s";
+
+      // Distance traveled along path with constant speed
+      let distanceTraveled = currentSpeed * elapsed;
+      if (distanceTraveled > totalPathLength) {
+        distanceTraveled = totalPathLength;
+      }
+
+      // Update ball position
+      const pos = getBallPositionAtDistance(distanceTraveled);
+      ball.x = pos.x;
+      ball.y = pos.y;
+
+      // Mark target letters as "hit" when the ball reaches their hitDistance
+      for (const t of targetLetters) {
+        if (!t.hit && distanceTraveled >= t.hitDistance) {
+          t.hit = true;
+        }
+      }
+
+      // Draw everything
+      drawScene(elapsed);
+
+      // Check if all target letters hit
+      const allHit = targetLetters.every(t => t.hit);
+
+      // End conditions:
+      if (allHit || elapsed >= MAX_ROUND_TIME) {
+        roundActive = false;
+        showAnswerPrompt();
+      } else {
+        animationId = requestAnimationFrame(gameLoop);
+      }
+    }
+
+    // ===== SCORING FUNCTIONS =====
+
+    function calculatePointsForCurrentRound() {
+      const basePoints = 5;  // scaled down from 100
+
+      // Speed factor
+      const speedValue = speedSelect.value;
+      let speedFactor = 1.0;
+      if (speedValue === "medium") speedFactor = 1.5;
+      if (speedValue === "fast") speedFactor = 2.0;
+
+      // Ball size factor
+      const ballValue = ballSizeSelect.value;
+      let ballFactor = 1.0;
+      if (ballValue === "medium") ballFactor = 1.3;
+      if (ballValue === "small") ballFactor = 1.6;
+
+      // Word length factor (3 → 1.0, 4 → 1.2, ..., 8 → 2.0)
+      const len = currentWord.length;
+      const lengthFactor = 1 + (len - 3) * 0.2;
+
+      // Distractor factor
+      const distractorLevel = distractorSelect.value;
+      let distractorFactor = 1.0;
+      if (distractorLevel === "medium") distractorFactor = 1.2;
+      if (distractorLevel === "high") distractorFactor = 1.5;
+
+      const rawPoints = basePoints * speedFactor * ballFactor * lengthFactor * distractorFactor;
+      return Math.round(rawPoints);
+    }
+
+    function updateScorePanel() {
+      totalScoreSpan.textContent = totalScore;
+      roundsPlayedSpan.textContent = roundsPlayed;
+      correctCountSpan.textContent = correctCount;
+      const acc = roundsPlayed === 0 ? 0 : Math.round((correctCount / roundsPlayed) * 100);
+      accuracySpan.textContent = acc + "%";
+    }
+
+    // ===== ANSWER HANDLING =====
+
+    function showAnswerPrompt() {
+      answerSection.style.display = "block";
+      answerInput.focus();
+    }
+
+    function checkAnswer() {
+      const guess = answerInput.value.trim().toUpperCase();
+      if (!guess) return;
+
+      // Prevent multiple scoring for the same round
+      if (hasScoredThisRound) return;
+      hasScoredThisRound = true;
+
+      roundsPlayed++;
+
+      let points = 0;
+      if (guess === currentWord) {
+        feedback.style.color = "green";
+        feedback.textContent = "✅ Correct! The word was " + currentWord + ".";
+        correctCount++;
+        points = calculatePointsForCurrentRound();
+      } else {
+        feedback.style.color = "red";
+        feedback.textContent = "❌ Not quite. The word was " + currentWord + ".";
+      }
+
+      totalScore += points;
+
+      // Update "last round" info
+      lastRoundPointsSpan.textContent = points + " pts";
+
+      const speedText = speedSelect.options[speedSelect.selectedIndex].text;
+      const ballText = ballSizeSelect.options[ballSizeSelect.selectedIndex].text;
+      const len = currentWord.length;
+      const distractorText = distractorSelect.options[distractorSelect.selectedIndex].text;
+      lastSettingsSpan.textContent =
+        `${speedText}, ${len} letters, ${ballText} ball, ${distractorText} distractors`;
+
+      // Update global scoreboard
+      updateScorePanel();
+    }
+
+    // ===== EVENT LISTENERS =====
+
+    startBtn.addEventListener('click', () => {
+      setupRound();
+    });
+
+    submitAnswer.addEventListener('click', () => {
+      checkAnswer();
+    });
+
+    answerInput.addEventListener('keydown', (e) => {
+      if (e.key === "Enter") {
+        checkAnswer();
+      }
+    });
+
+    // Ball size selector: update ballRadius immediately when changed
+    ballSizeSelect.addEventListener('change', () => {
+      const v = ballSizeSelect.value;
+      if (BALL_SIZES[v]) {
+        ballRadius = BALL_SIZES[v];
+      }
+    });
+
+    // Draw initial empty scene
+    function drawInitialScene() {
+      drawScene(0);
+    }
+
+    drawInitialScene();
+  </script>
+</body>
+</html>
